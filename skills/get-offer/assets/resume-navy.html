@@ -6,6 +6,7 @@
   <title>{{document_title}}</title>
   <style>
     :root {
+      --photo-width: 21mm;
       --navy: #243F5A;
       --ink: #202328;
       --muted: #646B73;
@@ -18,6 +19,7 @@
       --gap-item: 3pt;
     }
     html.compact {
+      --photo-width: 18mm;
       --line: 14.4pt;
       --gap-section: 10pt;
       --gap-heading: 6pt;
@@ -169,6 +171,23 @@
       line-height: 10pt;
       break-inside: avoid;
     }
+    .resume-header:has(> .resume-photo) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--photo-width);
+      column-gap: 5mm;
+      break-inside: avoid;
+    }
+    .resume-header:has(> .resume-photo) .identity { grid-column: 1; align-self: end; overflow-wrap: anywhere; }
+    .resume-header:has(> .resume-photo) .meta { grid-column: 1; align-self: start; text-wrap: balance; }
+    .resume-photo {
+      grid-column: -2;
+      grid-row: 1 / span 2;
+      align-self: center;
+      width: var(--photo-width);
+      aspect-ratio: 3 / 4;
+      object-fit: contain;
+      object-position: right center;
+    }
     @media print {
       body { background: white; }
       .resume-sheet { width: auto; min-height: 0; margin: 0; padding: 0; }
@@ -183,6 +202,7 @@
         <p class="target-role">{{target_role}}</p>
       </div>
       <div class="meta">{{meta_lines}}</div>
+      <!-- resume-photo -->
     </header>
     <!-- 示例：按此嵌套生成下方的正文栏目占位，只选用实际需要的结构，正式稿删除本注释。
     信息行每行一个 <p>联系方式或到岗时间</p>；只有待补稿在信息行里加 <p><span class="draft-note">待补草稿，空位补齐前勿投递</span></p>。

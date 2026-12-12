@@ -8,6 +8,7 @@
   <title>{{document_title}}</title>
   <style>
     :root {
+      --photo-width: 21mm;
       --accent: #423831;
       --ink: #2a2420;
       --muted: #6a5f55;
@@ -22,6 +23,7 @@
     }
     /* 一页排不下时给 html 标签加 class="compact"，换成紧凑间距；字号不变。 */
     html.compact {
+      --photo-width: 18mm;
       --line: 14.2pt;
       --gap-section: 10pt;
       --gap-heading: 5pt;
@@ -90,6 +92,24 @@
     .tail .resume-section { margin-top: 0; padding: 0; border: 0; min-width: 0; }
     .tail .resume-section + .resume-section { padding-left: 6mm; border-left: .6pt solid #cebeaa; }
     .tail h2 { font-size: 12pt; }
+    .resume-header:has(> .resume-photo) {
+      display: grid;
+      grid-template-columns: var(--photo-width) minmax(0, 1fr) var(--photo-width);
+      column-gap: 5mm;
+      break-inside: avoid;
+    }
+    .resume-header:has(> .resume-photo) .identity { grid-column: 2; align-self: end; overflow-wrap: anywhere; }
+    .resume-header:has(> .resume-photo) .meta { grid-column: 2; align-self: start; text-wrap: balance; }
+    .resume-header:has(> .resume-photo) .meta-item { white-space: normal; overflow-wrap: anywhere; }
+    .resume-photo {
+      grid-column: -2;
+      grid-row: 1 / span 2;
+      align-self: center;
+      width: var(--photo-width);
+      aspect-ratio: 3 / 4;
+      object-fit: contain;
+      object-position: right center;
+    }
     @media print {
       body { background: var(--paper); }
       .page-bg { display: block; position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: var(--paper); z-index: -1; }
@@ -106,6 +126,7 @@
         <p class="target-role">{{target_role}}</p>
       </div>
       <div class="meta">{{meta_lines}}</div>
+      <!-- resume-photo -->
     </header>
     <!-- 结构说明：正文由脚本生成。条目 .entry，条目头 .entry-head 里是 .entry-title（公司或名称加粗，
     岗位、专业放在 .entry-sub）和 .entry-date；要点 .points，主题标签 .theme；技能 .skills；

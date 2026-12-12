@@ -4,16 +4,16 @@
 
 ## 可选样式
 
-用户问“有哪些样式”时，列出中文名和一句区别即可，不贴模板细节。用户说“用钴蓝边栏”“换第 4 套”“用暖纸书刊导出”时直接按下表选中，导出时加 `--style`；说不清是哪套时问一句，不猜。
+首次导出简历 PDF 且未指定样式时，先按墨蓝商务直出，并在交付回复里用一句话结合候选人简历特点推荐最搭的 1 套、带出其余名称（只提示一次）。用户问“有哪些样式”时，列出中文名和一句区别即可，不贴模板细节；用户拿不准长什么样、想看效果对比时，结合其简历挑最合适的 1 到 2 套直接加 `--style` 导出同名带样式后缀的 PDF 供点开对比。用户说“用钴蓝边栏”“换第 4 套”“用暖纸书刊导出”时直接按下表选中；说不清是哪套时问一句，不猜。
 
-| 编号 | 样式 | 一句区别 | `--style` | 模板 |
+| 编号 | 样式 | 一句区别与适用场景 | `--style` | 模板 |
 |---|---|---|---|---|
-| 默认 | 墨蓝商务 | 白底单栏，墨蓝标题和粗线，最稳妥 | 不加，或 `navy` | [resume-navy.html](../assets/resume-navy.html) |
-| 1 | 经典单栏 | 黑白单栏，姓名在左、岗位在右，成果原句加粗 | `classic` | [resume-classic.html](../assets/resume-classic.html) |
-| 2 | 钴蓝边栏 | 浅蓝侧栏放联系方式、教育和技能，右栏放实习和项目 | `cobalt` | [resume-cobalt.html](../assets/resume-cobalt.html) |
-| 3 | 朱砂时间轴 | 日期在左、经历在右，朱砂细线连成时间轴 | `cinnabar` | [resume-cinnabar.html](../assets/resume-cinnabar.html) |
-| 4 | 松绿成果版 | 每段经历旁突出一个最有代表性的结果数字 | `pine` | [resume-pine.html](../assets/resume-pine.html) |
-| 5 | 暖纸书刊 | 暖白底、居中刊头、细分隔线，像一页书 | `paper` | [resume-paper.html](../assets/resume-paper.html) |
+| 默认 | 墨蓝商务 | 白底单栏，墨蓝标题和粗线，最稳妥百搭 | 不加，或 `navy` | [resume-navy.html](../assets/resume-navy.html) |
+| 1 | 经典单栏 | 黑白紧凑单栏，姓名在左、岗位在右，成果原句加粗 | `classic` | [resume-classic.html](../assets/resume-classic.html) |
+| 2 | 钴蓝边栏 | 浅蓝侧栏放联系方式、教育和技能，右栏放经历；适合经历偏少时撑满版面 | `cobalt` | [resume-cobalt.html](../assets/resume-cobalt.html) |
+| 3 | 朱砂时间轴 | 日期在左、经历在右，朱砂细线连成时间轴；适合多段经历按时间串联 | `cinnabar` | [resume-cinnabar.html](../assets/resume-cinnabar.html) |
+| 4 | 松绿成果版 | 每段经历旁突出一个最有代表性的结果数字；适合量化结果突出的产品、运营、数据岗 | `pine` | [resume-pine.html](../assets/resume-pine.html) |
+| 5 | 暖纸书刊 | 暖白底、居中刊头、细分隔线，像一页书；适合内容、设计或人文方向 | `paper` | [resume-paper.html](../assets/resume-paper.html) |
 
 - **换样式只改呈现。** 文字、经历顺序、每条经历的公司、岗位、日期、动作和成果的对应关系都不变；不为填满侧栏、时间轴或成果区补写内容。脚本按样式核对文字层，换样式后复检加同一个 `--style`。
 - **成果版只摘原句。** 只把要点里已有、含义明确的结果放到经历旁：有前后值的变化（保留“约”、单位和时间范围，如“首月转人工率约从 35% 降至 28%”）、幅度、促成或覆盖的数量。访谈、回看、整理等过程数字不算；一段经历没有合适的结果就不放，正文占满整行。
@@ -47,6 +47,7 @@
 PDF 首选用[交付规则](delivery.md#格式与版本)里的脚本从源稿生成，只在没法跑脚本或用户要改版式时手工填模板。能跑脚本时，可先加 `--save-html <页面>.html` 另存脚本填好的页面，改完再用 `--html <页面>.html --source <源稿>.md` 打印并核验。
 
 - 填充姓名、目标岗位、信息行、栏目块及可选演练标记，无内容的元素删除。原始资料先转义为文本，只用自己生成的已知 HTML 结构组织内容。
+- 按[简历照片](delivery.md#简历照片)处理页头或钴蓝侧栏的 `<!-- resume-photo -->`。有选图时替换成 `<img class="resume-photo" alt="" src="data:image/jpeg;base64,...">`，用实际的 JPEG 或 PNG 类型及图片数据。无照时删除标记。
 - 模板占位符：`{{name}}`、`{{target_role}}`、`{{meta_lines}}`、`{{sections}}`、`{{sample_notice}}`，以及写入 PDF 标题元数据的 `{{document_title}}`；钴蓝边栏另有侧栏栏目的 aside 占位。每个在模板中只出现一次，全部替换，填充后检查不再残留 `{{`。正式投递稿删除 `{{sample_notice}}`，英文简历把 `lang` 改为 `en`（脚本从源稿生成时会自动判断）。
 - 模板底部注释里有填好的示意结构，照它的嵌套生成 `{{sections}}`，正式稿删除注释。类名：栏目 `.resume-section`；条目 `.entry`，条目头 `.entry-head`、`.entry-title`、`.entry-date`；任职内的实际岗位 `.entry-role`，教育补充信息 `.education-detail`，职责范围 `.scope`；项目分组 `.project` 和 `.project-title`；要点 `.points`，主题标签 `.theme`；技能段落 `.skills`；页头稿件提示 `.draft-note`，只用于待补稿、写在信息行里；待补空位 `<span class="pending">`；演练虚构提示 `.sample-notice`。
 - 示意中的实习条目对应“复杂任职精选项目”，项目条目对应“直接分条”；正文结构按[经历组织规则](resume-structure.md)选择，不把示意条目整体复制进成品。

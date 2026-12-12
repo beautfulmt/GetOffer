@@ -3,7 +3,7 @@
 """把简历 Markdown 源稿生成 PDF，并自动核验成品。只用 Python 3.8+ 标准库。
 
 用法
-  build_resume_pdf.py 源稿.md [--style 样式] [--out 输出.pdf] [--final [--sample]] [--max-pages N] [--font 字体名] [--lang 语言]
+  build_resume_pdf.py 源稿.md [--style 样式] [--photo 照片文件] [--out 输出.pdf] [--final [--sample]] [--max-pages N] [--font 字体名] [--lang 语言]
   build_resume_pdf.py --html 已填好的页面.html [--source 源稿.md] [--out 输出.pdf] [--final [--sample]]
   build_resume_pdf.py --check-pdf 某.pdf [--source 源稿.md] [--final [--sample]] [--max-pages N]
 
@@ -14,10 +14,12 @@
   要加同一个 --style（成果版旁边的数字、边栏的先后要按样式核对）；--html 页面自带样式信息。
   成果版只把原句已有、含义明确的结果（有前后值的变化、幅度、促成或覆盖的数量）放到经历旁，
   访谈、回看、整理等过程数字不算；一段经历没有就不放。
-  --out、--save-html 不能和源稿、模板、--html 页面或彼此是同一个文件（大小写不同、硬链接、
+  --photo 传入用户指定的本地 JPG 或 PNG，六套样式均可用。照片内嵌在页面中，重印 --save-html 的成品时沿用。
+  自定义模板需要在放照片的位置写一次 <!-- resume-photo -->，并给 .resume-photo 设置尺寸。
+  --out、--save-html 不能和源稿、照片、模板、--html 页面或彼此是同一个文件（大小写不同、硬链接、
   符号链接也算），否则不运行（退出码 2）。
   页面语言：源稿几乎没有中文时按英文处理（lang="en"，文档标题以“Resume”结尾），--lang 可以指定。
-  三种稿子怎么跑：初稿和待补稿什么都不加；真实投递稿加 --final；
+  三种稿子怎么跑：初稿和待补稿省略 --final；真实投递稿加 --final；
   演练稿（虚构材料）的最终版加 --final --sample。
   间距：先按模板的标准间距排；页数超过 --max-pages 时自动换成模板的紧凑间距再排一次，
   字号不变，结果里写明用了哪一档。--density standard 或 compact 可以固定一档。
@@ -100,8 +102,10 @@
 """
 
 import argparse
+import base64
 import hashlib
 import html as htmllib
+import math
 import os
 import re
 import shutil
@@ -348,7 +352,7 @@ def parse_markdown(text):
             err(ln, "表格不认识，请改成条目和要点")
             continue
         if "![" in s and re.search(r"!\[[^\]]*\]\(", s):
-            err(ln, "图片不认识，简历正文不放图片")
+            err(ln, "正文不支持 Markdown 图片，简历照片请用 --photo 指定本地 JPG 或 PNG")
             continue
         if LINK_RE.search(s):
             err(ln, "链接写法“[文字](网址)”不认识，请直接写出网址文字")
@@ -1008,13 +1012,37 @@ def _meta_item(text, lineno, warnings):
     return '<span class="meta-item meta-long">%s</span>' % html
 
 
-def render_html(res, template_text, lang=None):
+PHOTO_SLOT = "<!-- resume-photo -->"
+
+
+def photo_tag(path):
+    """只嵌入指定文件的图片数据，页面不依赖本机路径。"""
+    photo = Path(path).expanduser()
+    if not photo.is_file():
+        raise CannotRun("找不到简历照片：%s" % photo, hint="用 --photo 指定本地 JPG 或 PNG 文件")
+    data = photo.read_bytes()
+    if (data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and b"IDAT" in data
+            and b"\x00\x00\x00\x00IEND\xaeB\x60\x82" in data):
+        mime = "image/png"
+    elif data.startswith(b"\xff\xd8\xff") and b"\xff\xda" in data and b"\xff\xd9" in data:
+        mime = "image/jpeg"
+    else:
+        raise CannotRun("简历照片格式不支持或文件不完整", hint="请重新提供可打开的 JPG 或 PNG 照片")
+    encoded = base64.b64encode(data).decode("ascii")
+    return '<img class="resume-photo" alt="" src="data:%s;base64,%s">' % (mime, encoded)
+
+
+def render_html(res, template_text, lang=None, photo=None):
     """lang 为 None 时按 resume_lang 判断。"""
     warnings = res.warnings
     lang = lang or resume_lang(res)
     for ph in ("{{name}}", "{{sections}}"):
         if ph not in template_text:
             raise CannotRun("模板里缺少占位符 %s" % ph, hint="换用技能自带的 assets/resume-navy.html，或用 --template 指定完整模板")
+    if photo is not None:
+        if template_text.count(PHOTO_SLOT) != 1:
+            raise CannotRun("模板需要且只能有一个照片位置", hint="在页头加入 %s 或使用自带样式" % PHOTO_SLOT)
+        template_text = template_text.replace(PHOTO_SLOT, photo_tag(photo))
     tpl = re.sub(r"<!--.*?-->\s*", "", template_text, flags=re.S)
     name = render_inline(res.name, res.name_line, warnings, quiet=True)
     role_html = ""
@@ -1087,6 +1115,7 @@ class PageText(HTMLParser):
         self.pending = 0
         self.notices = 0
         self.draft_notes = 0
+        self.has_photo = False
         self.notice_depth = 0
         self.notice_parts = []
 
@@ -1099,6 +1128,8 @@ class PageText(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in self.BLOCK and not self.skip:
             self._emit("\n", False)
+        if tag == "img" and not self.skip and "resume-photo" in (dict(attrs).get("class") or "").split():
+            self.has_photo = True
         if tag in self.VOID:
             return
         a = dict(attrs)
@@ -2139,6 +2170,7 @@ class TextRun(object):
         self.doc = doc
         self.font_cache = {}
         self.chunks = []        # (文字, 基线高度)
+        self.has_photo_sized_image = False
         self.ys = []
         self.unmapped = 0
         self.used_fonts = []
@@ -2158,6 +2190,12 @@ class TextRun(object):
             if info.cid and not info.has_tounicode:
                 self.missing_tounicode.add(info.base)
         return info
+
+    def record_image(self, ctm):
+        # PDF 图片占单位正方形，变换矩阵的两列给出印在纸上的边长（pt）。
+        # 浏览器在照片解码失败时会画一个约 12 pt 的破图图标。
+        if max(math.hypot(*ctm[:2]), math.hypot(*ctm[2:4])) > 16:
+            self.has_photo_sized_image = True
 
     def run(self, data, resources, ctm, depth=0):
         lex = Lexer(data)
@@ -2215,6 +2253,8 @@ class TextRun(object):
             elif op == "Do" and ops and depth < 6:
                 xobjs = self.doc.resolve(resources.get("XObject")) if isinstance(resources, dict) else None
                 xo = self.doc.resolve(xobjs.get(str(ops[-1]))) if isinstance(xobjs, dict) else None
+                if isinstance(xo, Stream) and xo.dic.get("Subtype") == "Image":
+                    self.record_image(ctm)
                 if isinstance(xo, Stream) and xo.dic.get("Subtype") == "Form":
                     mat = self.doc.resolve(xo.dic.get("Matrix"))
                     m = [float(self.doc.resolve(v)) for v in mat] if isinstance(mat, list) and len(mat) == 6 else IDENT
@@ -2222,6 +2262,7 @@ class TextRun(object):
                     self.run(self.doc.stream_data(xo), res if isinstance(res, dict) else resources,
                              _mul(m, ctm), depth + 1)
             elif op == "BI":
+                self.record_image(ctm)
                 d = lex.d
                 idm = re.compile(rb"\sID\s").search(d, lex.p)
                 if not idm:
@@ -2250,6 +2291,7 @@ class PDFInfo(object):
         self.is_pdf = False
         self.version = ""
         self.pages = None
+        self.first_page_image = False
         self.fonts = []
         self.cmap_radicals = []     # (字体, 字符)
         self.text = None            # 提取出的文字，换行处有 "\n"；None 表示没能提取
@@ -2307,7 +2349,7 @@ def analyze_pdf(data):
         last_ys = []
         last_box = None
         parts, marks = [], []
-        for page in pages:
+        for page_index, page in enumerate(pages):
             contents = doc.resolve(page.get("Contents"))
             if isinstance(contents, Stream):
                 contents = [contents]
@@ -2320,6 +2362,8 @@ def analyze_pdf(data):
             start = len(run.ys)
             first = len(run.chunks)
             run.run(b"\n".join(chunks), res if isinstance(res, dict) else {}, IDENT)
+            if page_index == 0:
+                info.first_page_image = run.has_photo_sized_image
             last_ys = run.ys[start:]
             last_box = doc.resolve(page.get("MediaBox"))
             bottom, top = page_band(doc, last_box)
@@ -2936,7 +2980,7 @@ def resolve_out(args, default_from, inputs):
         for other, q in seen:
             if same_file(p, q):
                 raise CannotRun("%s和%s是同一个文件：%s" % (desc, other, p),
-                                hint="换一个输出文件名；输出不能覆盖源稿、模板、页面或另一个输出")
+                                hint="换一个输出文件名；输出不能覆盖源稿、照片、模板、页面或另一个输出")
         seen.append((desc, p))
     return out
 
@@ -3110,13 +3154,23 @@ def font_note(tpl, info):
     return "；样式首选微软雅黑，本机没有，实际用的是上面这些字体"
 
 
+def check_photo(report, info):
+    """核实首页绘制了图片，照片内容和版面仍需看实际成品。"""
+    if info.first_page_image:
+        report.check("通过", "简历照片", "PDF 首页已绘制图片，请核对选图和排版")
+    else:
+        report.check("问题", "简历照片", "PDF 首页未检测到正常尺寸的图片")
+        report.problem("未能确认简历照片已嵌入", "PDF 首页", "检查图片能否打开及模板照片位置，重新导出")
+
+
 def run_markdown(args, report):
     src_text = read_text(args.source_md, "源稿")
     template_path, cname = style_template(args)
     tpl = read_text(template_path, "模板")
-    out = resolve_out(args, styled_default_name(args.source_md, cname), [("源稿", args.source_md), ("模板", template_path)])
+    out = resolve_out(args, styled_default_name(args.source_md, cname),
+                      [("源稿", args.source_md), ("模板", template_path), ("照片", args.photo)])
     res = parse_markdown(src_text)
-    html_text = render_html(res, tpl, None if args.lang == "auto" else args.lang)
+    html_text = render_html(res, tpl, None if args.lang == "auto" else args.lang, photo=args.photo)
     for w in res.warnings:
         report.warn(w)
     if cname:
@@ -3141,6 +3195,8 @@ def run_markdown(args, report):
     final_found = len(report.problems) - final_before
 
     data, info, font, layout = print_with_retries(args, report, html_text)
+    if args.photo is not None:
+        check_photo(report, info)
     if args.save_html:
         # 存的是实际打印用的页面（间距档和字体都和这份 PDF 一样），手工调整后再用 --html 打印，版面接得上
         saved = css_font_override(set_density(html_text, layout.density), font)
@@ -3270,6 +3326,8 @@ def run_html(args, report):
         check_final_html(report, page, flagged, args.sample, expected=pieces, template=fixed)
     final_found = len(report.problems) - final_before
     data, info, font, layout = print_with_retries(args, report, html_text, base_dir=html_path.parent)
+    if page.has_photo:
+        check_photo(report, info)
     report.fact("页数", page_count_fact(info))
     report.fact("间距", layout.note)
     report.fact("字体", font_fact(info) + ("；按 --font/候选字体“%s”排在最前" % font if font else "")
@@ -3352,6 +3410,7 @@ def build_parser():
     ap = argparse.ArgumentParser(
         prog="build_resume_pdf.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source_md", nargs="?", help="简历 Markdown 源稿")
+    ap.add_argument("--photo", help="可选的本地 JPG 或 PNG 照片，从 Markdown 生成简历时嵌入首页")
     ap.add_argument("--out", help="输出 PDF 路径（默认与输入同名，扩展名 .pdf）")
     ap.add_argument("--style", help="简历样式：navy 墨蓝商务（默认）、classic 经典单栏、cobalt 钴蓝边栏、cinnabar 朱砂时间轴、"
                                     "pine 松绿成果版、paper 暖纸书刊；也可写中文名或编号 1 到 5。"
@@ -3400,6 +3459,8 @@ def main(argv=None):
             raise CannotRun("请给出一个源稿，或者 --html、--check-pdf 其中之一", hint="运行 --help 查看用法")
         if args.source and not (args.html or args.check_pdf):
             raise CannotRun("--source 只配合 --html 或 --check-pdf 使用")
+        if args.photo is not None and not args.source_md:
+            raise CannotRun("--photo 只配合 Markdown 源稿使用", hint="要加照片或换照片，请从源稿重新生成")
         if args.sample and not args.final:
             raise CannotRun("--sample 只配合 --final 使用",
                             hint="演练稿的最终版用 --final --sample；初稿和待补稿两个都不加")

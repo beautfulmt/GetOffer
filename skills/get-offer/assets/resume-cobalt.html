@@ -8,6 +8,8 @@
   <title>{{document_title}}</title>
   <style>
     :root {
+      --photo-width: 24mm;
+      --photo-gap: 4mm;
       --accent: #144BA9;
       --ink: #1c2229;
       --muted: #59616b;
@@ -23,6 +25,8 @@
     }
     /* 一页排不下时给 html 标签加 class="compact"，换成紧凑间距；字号不变。 */
     html.compact {
+      --photo-width: 21mm;
+      --photo-gap: 3mm;
       --line: 14.2pt;
       --gap-section: 10pt;
       --gap-heading: 5pt;
@@ -100,6 +104,15 @@
     .main .entry-sub { margin-left: 1.2em; }
     .num { color: var(--accent); font-weight: 700; }
     .points li::marker { color: var(--accent); }
+    .resume-header:has(> .resume-photo) { break-inside: avoid; }
+    .resume-photo {
+      display: block;
+      width: var(--photo-width);
+      aspect-ratio: 3 / 4;
+      margin-bottom: var(--photo-gap);
+      object-fit: contain;
+      object-position: left center;
+    }
     @media print {
       body { background: white; }
       .side-bg { display: block; position: fixed; left: 0; top: 0; bottom: 0; width: var(--side-w); background: var(--side); z-index: -1; }
@@ -113,6 +126,7 @@
   <div class="resume-sheet">
     <aside class="side">
       <header class="resume-header">
+        <!-- resume-photo -->
         <div class="identity">
           <h1>{{name}}</h1>
           <p class="target-role">{{target_role}}</p>
