@@ -2791,7 +2791,7 @@ def evaluate_pdf(report, info, max_pages, expected=None, expected_desc="", final
     elif info.pages > max_pages:
         report.problem("PDF 有 %d 页，超过上限 %d 页" % (info.pages, max_pages), "整份简历",
                        (page_hint or "先删重复和弱相关内容，再调合理间距；") +
-                       "不要缩字号或整体缩印挤页。用户允许多页时用 --max-pages 放宽")
+                       "不要缩字号或整体缩印挤页。原稿本就是多页或有效经历确实放不下时，先确认用户是否保留多页，再用 --max-pages %d 放宽，不要为了过检查静默删经历" % info.pages)
         report.check("问题", "页数", "%d 页（上限 %d）" % (info.pages, max_pages))
     else:
         report.check("通过", "页数", "%d 页（上限 %d）" % (info.pages, max_pages))
@@ -3425,7 +3425,7 @@ def build_parser():
     ap.add_argument("--source", help="配合 --html 或 --check-pdf，用来对照文字的源稿")
     ap.add_argument("--font", help="把这个字体排到正文字体栈最前面（指定后不再自动换字体）")
     ap.add_argument("--browser", help="浏览器可执行文件路径（也可用环境变量 GETOFFER_BROWSER）")
-    ap.add_argument("--max-pages", dest="max_pages", type=int, default=1, help="页数上限，默认 1；用户允许多页时放宽")
+    ap.add_argument("--max-pages", dest="max_pages", type=int, default=1, help="页数上限，默认 1；保留多页简历时放宽")
     ap.add_argument("--density", choices=("auto", "standard", "compact"), default="auto",
                     help="间距：auto（默认）先用标准间距，超过页数上限再换紧凑；standard、compact 固定一档。字号不变")
     ap.add_argument("--timeout", type=int, default=60, help="每次打印的超时秒数，默认 60")
