@@ -21,8 +21,9 @@
   页面语言：源稿几乎没有中文时按英文处理（lang="en"，文档标题以“Resume”结尾），--lang 可以指定。
   三种稿子怎么跑：初稿和待补稿省略 --final；真实投递稿加 --final；
   演练稿（虚构材料）的最终版加 --final --sample。
-  间距：先按模板的标准间距排；页数超过 --max-pages 时自动换成模板的紧凑间距再排一次，
-  字号不变，结果里写明用了哪一档。--density standard 或 compact 可以固定一档。
+  间距：先按模板的标准间距排；未设 --max-pages 时按内容自适应分页，仅在多页末页不足 20% 拖尾时
+  自动试一次模板的紧凑间距（能收回上一页才采用）；设了 --max-pages N 且超页时同样自动换紧凑间距再排一次。
+  字号任何时候都不变，结果里写明用了哪一档。--density standard 或 compact 可以固定一档。
   浏览器查找顺序：--browser，环境变量 GETOFFER_BROWSER、CHROME_PATH，
   然后是 Chrome、Edge、Chromium 的常见安装位置和 PATH。
 
@@ -74,7 +75,7 @@
   正文里的“>”引用、“===”或“---”标题下划线、“---”之后的标题或列表、第二条“---”。
 
 成品检查（打印后自动做，--check-pdf 也走同一套）
-  文件确为 PDF；没有残留的 {{；页数不超过 --max-pages（默认 1）；
+  文件确为 PDF；没有残留的 {{；未设 --max-pages 时按内容自适应分页，设了 --max-pages N 时页数不超过 N；
   字体 ToUnicode 映射和提取出的文字里没有康熙部首（U+2F00-2FDF）或部首补充（U+2E80-2EFF）字符；
   按 ToUnicode 从内容流提取文字，NFKC 归一后核对源稿每一行（标题的每一段、每条要点）都原样连续出现，
   英文词与词之间的空格也要对上（换行处可以是空格也可以是长词断开）；数字对调、改写、丢字、
@@ -192,6 +193,7 @@ NOTICE_MARK_WORDS = SAMPLE_PHRASES + ("演练", "虚构", "练习用", "模拟�
                                       "sample resume")
 SAMPLE_MARK_EXAMPLE = "演练用虚构材料，请勿用于真实投递"
 DENSITY_NAMES = {"standard": "标准", "compact": "紧凑"}
+TAIL_FILL_THRESHOLD = 0.2
 # 经历库的事实编号（E001-F02）一定是内部标签；单独的 E001 也可能是真实的型号或故障码（E101），只提醒。
 FACT_ID_RE = re.compile(r"(?<![A-Za-z0-9])E\d{3}-F\d{2}(?![0-9])")
 EXP_ID_RE = re.compile(r"(?<![A-Za-z0-9-])E\d{3}(?![0-9]|-F\d)")
@@ -2788,10 +2790,12 @@ def evaluate_pdf(report, info, max_pages, expected=None, expected_desc="", final
     if info.pages is None:
         report.warn("没能读出页数，请打开 PDF 人工确认页数")
         report.check("未做", "页数", "没能读出页数")
+    elif max_pages is None:
+        report.check("通过", "页数", "%d 页（自适应，未设上限）" % info.pages)
     elif info.pages > max_pages:
         report.problem("PDF 有 %d 页，超过上限 %d 页" % (info.pages, max_pages), "整份简历",
                        (page_hint or "先删重复和弱相关内容，再调合理间距；") +
-                       "不要缩字号或整体缩印挤页。原稿本就是多页或有效经历确实放不下时，先确认用户是否保留多页，再用 --max-pages %d 放宽，不要为了过检查静默删经历" % info.pages)
+                       "不要缩字号或整体缩印挤页。原稿本就是多页或有效经历确实放不下时，先确认用户是否保留多页，再用 --max-pages %d 放宽或去掉 --max-pages 自适应，不要为了过检查静默删经历" % info.pages)
         report.check("问题", "页数", "%d 页（上限 %d）" % (info.pages, max_pages))
     else:
         report.check("通过", "页数", "%d 页（上限 %d）" % (info.pages, max_pages))
@@ -2902,11 +2906,11 @@ def evaluate_pdf(report, info, max_pages, expected=None, expected_desc="", final
             report.warn("页面可能没写满：文字只到页面约 %d%% 高度处（不足 3/4）。"
                         "按逐条自查补内容，不靠调大字号或加空行撑满" % pct)
         report.fact("页面填充", "文字到页面约 %d%% 高度处" % pct)
-    elif info.pages and info.pages > 1 and info.pages <= max_pages and info.fill is not None:
+    elif info.pages and info.pages > 1 and (max_pages is None or info.pages <= max_pages) and info.fill is not None:
         pct = int(round(info.fill * 100))
-        if info.fill < 0.2:
-            report.warn("末页只有几行：文字只到末页约 %d%% 高度处。删掉重复和弱相关内容收回上一页，"
-                        "或把偏薄的经历补厚到末页像样，不留孤零零几行" % pct)
+        if info.fill < TAIL_FILL_THRESHOLD:
+            report.warn("末页只有几行：文字只到末页约 %d%% 高度处。可列出精简前后差异建议由用户决定是否收回上一页，"
+                        "或确认保留当前多页，不留孤零零几行" % pct)
         report.fact("页面填充", "共 %d 页，末页文字到约 %d%% 高度处" % (info.pages, pct))
 
     if final:
@@ -3071,8 +3075,10 @@ def print_fonts(args, report, browser, workdir, html_text, tag, fonts):
 def print_with_retries(args, report, html_text, base_dir=None):
     """打印并返回 (PDF 数据, 解析结果, 用的字体, Layout)。
 
-    间距：--density 指定了就用那一档；没指定时保持页面原样，页数超过上限且模板有紧凑间距时，
-    换紧凑间距再排一次，排得下才采用。字号任何时候都不动。
+    间距：--density 指定了就用那一档；没指定时保持页面原样。
+    设了 --max-pages 时，超过上限且模板有紧凑间距就换紧凑间距再排一次，排得下才采用；
+    未设 --max-pages（自适应）时，仅在多页且末页填充不足 20%（孤行拖尾）时试一次紧凑间距，
+    能收回上一页才采用，否则保持标准间距自然分页。字号任何时候都不动。
     """
     browser = find_browser(args.browser)
     if base_dir is not None:
@@ -3089,7 +3095,9 @@ def print_with_retries(args, report, html_text, base_dir=None):
     workdir = Path(tempfile.mkdtemp(prefix="getoffer-pdf-"))
     try:
         data, info, font = print_fonts(args, report, browser, workdir, html_text, density, fonts)
-        over = info.pages is not None and info.pages > args.max_pages
+        over = args.max_pages is not None and info.pages is not None and info.pages > args.max_pages
+        tail = (args.max_pages is None and info.pages is not None and info.pages > 1
+                and info.fill is not None and info.fill < TAIL_FILL_THRESHOLD)
         note = DENSITY_NAMES[density]
         hint = ""
         if not can_compact and density == "standard":
@@ -3111,6 +3119,18 @@ def print_with_retries(args, report, html_text, base_dir=None):
             else:
                 note = "标准（紧凑间距也要 %s 页，没有采用）" % (info2.pages if info2.pages is not None else "未知")
                 hint = "紧凑间距脚本已经试过，仍然排不下：删掉重复和弱相关的内容，或合并写得散的要点；"
+        elif tail and wanted == "auto" and density == "standard" and can_compact:
+            pct = int(round(info.fill * 100))
+            fonts2 = [font] if font else fonts
+            data2, info2, font2 = print_fonts(args, report, browser, workdir,
+                                              set_density(html_text, "compact"), "compact", fonts2)
+            if info2.pages is not None and info2.pages < info.pages:
+                note = "紧凑（标准间距排成 %d 页且末页仅约 %d%%，已自动改用紧凑间距收回 %d 页，字号不变）" % (
+                    info.pages, pct, info2.pages)
+                data, info, font, density = data2, info2, font2, "compact"
+            else:
+                note = "标准（末页仅约 %d%%，试过紧凑间距仍为 %s 页，保持标准间距）" % (
+                    pct, info2.pages if info2.pages is not None else "未知")
         return data, info, font, Layout(density, note, hint)
     finally:
         shutil.rmtree(str(workdir), ignore_errors=True)
@@ -3425,9 +3445,10 @@ def build_parser():
     ap.add_argument("--source", help="配合 --html 或 --check-pdf，用来对照文字的源稿")
     ap.add_argument("--font", help="把这个字体排到正文字体栈最前面（指定后不再自动换字体）")
     ap.add_argument("--browser", help="浏览器可执行文件路径（也可用环境变量 GETOFFER_BROWSER）")
-    ap.add_argument("--max-pages", dest="max_pages", type=int, default=1, help="页数上限，默认 1；保留多页简历时放宽")
+    ap.add_argument("--max-pages", dest="max_pages", type=int, default=None,
+                    help="页数上限，默认不限（按内容自适应分页）；用户明确限定页数时传正整数 N")
     ap.add_argument("--density", choices=("auto", "standard", "compact"), default="auto",
-                    help="间距：auto（默认）先用标准间距，超过页数上限再换紧凑；standard、compact 固定一档。字号不变")
+                    help="间距：auto（默认）先用标准间距，超过 --max-pages 或自适应末页不足 20%% 拖尾时试换紧凑；standard、compact 固定一档。字号不变")
     ap.add_argument("--timeout", type=int, default=60, help="每次打印的超时秒数，默认 60")
     ap.add_argument("--save-html", dest="save_html", help="另存实际打印用的 HTML（含实际用的间距和字体），方便手工调整后用 --html 打印")
     ap.add_argument("--lang", choices=("auto", "zh-CN", "en"), default="auto",
@@ -3464,7 +3485,7 @@ def main(argv=None):
         if args.sample and not args.final:
             raise CannotRun("--sample 只配合 --final 使用",
                             hint="演练稿的最终版用 --final --sample；初稿和待补稿两个都不加")
-        if args.max_pages < 1 or args.timeout < 1:
+        if (args.max_pages is not None and args.max_pages < 1) or args.timeout < 1:
             raise CannotRun("--max-pages 和 --timeout 必须是正整数")
         if args.style and args.template:
             raise CannotRun("--style 和 --template 只能用一个", hint="自带样式用 --style，自己的模板用 --template")
